@@ -477,7 +477,7 @@ function pd_export_svg(parts, path::AbstractString)
         n = 0
         for l in lines_px
             n >= PD_REAC_LABELS_PER_PHASE && break
-            lab = pd_place_line_label!(iso_placed, l, txt, r.label_size; offset = pd_reaction_label_offset(txt, r.label_size, r.width))
+            lab = pd_place_line_label!(iso_placed, l, txt, r.label_size; offset = pd_reaction_label_offset(txt, r.label_size, r.width), exhaustive = true)
             lab === nothing && continue
             push!(reac_labels, (lab[1], lab[2], lab[3], txt, r.color, r.label_size))
             n += 1

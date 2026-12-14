@@ -86,26 +86,39 @@ function pd_polyline_label(pts::AbstractVector, frac::Float64; min_len::Float64 
 end
 
 const pd_iso_label_fracs = (0.5, 0.3, 0.7, 0.15, 0.85)
+const pd_line_label_scan_fracs = Tuple(sort(collect(0.04:0.02:0.96), by = f -> abs(f - 0.5)))
 
 """
-    pd_place_line_label!(placed, pts, txt, fsize)
+    pd_place_line_label!(placed, pts, txt, fsize; offset = 0, exhaustive = false)
 
     Position `(x, y, angle)` for the value label of one contour polyline `pts` (pixel
     coordinates): the middle of the line, or the first of a few other points along it
-    whose label box does not overlap a label already in `placed`. `nothing` when the
-    line is too short or every candidate overlaps. Accepted boxes are added to `placed`.
+    whose label box does not overlap a label already in `placed`. With `exhaustive`,
+    when those few points are all taken, the whole line is scanned (both sides of it
+    when `offset` is non-zero) before giving up. `nothing` when the line is too short
+    or every candidate overlaps. Accepted boxes are added to `placed`.
 """
-function pd_place_line_label!(placed::Vector, pts::AbstractVector, txt, fsize; offset::Real = 0.0)
+function pd_place_line_label!(placed::Vector, pts::AbstractVector, txt, fsize; offset::Real = 0.0, exhaustive::Bool = false)
     w, h = pd_label_box(txt, fsize)
-    for f in pd_iso_label_fracs
+    function try_at(f, side)
         lab = pd_polyline_label(pts, f)
         lab === nothing && return nothing
-        offset == 0 || (lab = (lab[1] + offset * sind(lab[3]), lab[2] - offset * cosd(lab[3]), lab[3]))
+        o   = side * offset
+        o == 0 || (lab = (lab[1] + o * sind(lab[3]), lab[2] - o * cosd(lab[3]), lab[3]))
         box = (lab[1], lab[2], lab[3], w, h)
-        if !any(b -> pd_obb_overlap(b, box), placed)
-            push!(placed, box)
-            return lab
-        end
+        any(b -> pd_obb_overlap(b, box), placed) && return false
+        push!(placed, box)
+        return lab
+    end
+    for f in pd_iso_label_fracs
+        lab = try_at(f, 1.0)
+        lab === nothing && return nothing
+        lab === false || return lab
+    end
+    exhaustive || return nothing
+    for side in (offset == 0 ? (1.0,) : (1.0, -1.0)), f in pd_line_label_scan_fracs
+        lab = try_at(f, side)
+        lab isa Tuple && return lab
     end
     return nothing
 end
@@ -284,7 +297,7 @@ function pd_reaction_label_annotations(traces, phases::Vector{String}, styles, X
         n = 0
         for l in px_lines
             n >= PD_REAC_LABELS_PER_PHASE && break
-            lab = pd_place_line_label!(placed, l, txt, fs; offset = pd_reaction_label_offset(txt, fs, opt[2]))
+            lab = pd_place_line_label!(placed, l, txt, fs; offset = pd_reaction_label_offset(txt, fs, opt[2]), exhaustive = true)
             lab === nothing && continue
             lx, ly = pd_to_data(lab[1], lab[2], Xr, Yr)
             a = attr(xref = "x", yref = "y", x = lx, y = ly, text = txt, showarrow = false,
